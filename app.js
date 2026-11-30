@@ -18,16 +18,11 @@ const nowLocal = () => { const d = new Date(); return `${fmt(d)}T${pad(d.getHour
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const WD7 = ['', '一', '二', '三', '四', '五', '六', '日'];
-const longDate = (s) => { const d = parseD(s); return `${d.getMonth() + 1}月${d.getDate()}日 週${WD[d.getDay()]}`; };
-const shortDate = (s) => {
-  if (!s) return '';
-  const t = todayS();
-  if (s === t) return '今天';
-  if (s === addDays(t, 1)) return '明天';
-  if (s === addDays(t, -1)) return '昨天';
-  const d = parseD(s);
-  return `${d.getMonth() + 1}/${d.getDate()} 週${WD[d.getDay()]}`;
-};
+/* 日期一律 MM/DD */
+const md = (s) => { const d = parseD(s); return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`; };
+const longDate = (s) => `${md(s)} 週${WD[parseD(s).getDay()]}`;
+const shortDate = (s) => (s ? md(s) : '');
+const stampText = (iso) => { const t = String(iso || ''); return t.length >= 16 ? `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11, 16)}` : t; };
 const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
 const fromMin = (n) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
 
@@ -301,7 +296,7 @@ function badge(p) {
 function rowHTML(t, opt = {}) {
   const l = listOf(t.list);
   const m = [];
-  m.push(l ? `<span><span class="dotc" style="color:${l.color}">●</span> ${esc(l.name)}</span>` : '<span>收件匣</span>');
+  m.push(l ? `<span><span class="dotc" style="color:${l.color}">●</span> ${esc(l.name)}</span>` : '<span>未分類</span>');
   if (t.date && (opt.showDate || isOverdue(t))) m.push(`<span class="${isOverdue(t) ? 'od' : ''}">${shortDate(t.date)}</span>`);
   if (t.time) m.push(`<span>${t.time}${t.endTime ? '–' + t.endTime : ''}</span>`);
   if (t.alarm !== '' && t.alarm != null && t.time) m.push(`<span>${svg(IC.bell, 12, 2.2)}</span>`);
@@ -339,7 +334,7 @@ function viewDay() {
   const overdue = o.filter(isOverdue).sort(sortByDate);
   const doneDay = live().filter((t) => t.done && (S.who === 'all' || mine(t)) && (t.date === d || (t.doneAt || '').slice(0, 10) === d))
     .sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
-  const title = isToday ? '今天' : d === addDays(t0, 1) ? '明天' : shortDate(d);
+  const title = isToday ? '今天' : d === addDays(t0, 1) ? '明天' : md(d);
   const right = whoChips() + (isToday ? '' : `<button class="pillbtn" data-act="goToday">回到今天</button>`);
 
   // 週曆（週一開始）
@@ -350,7 +345,7 @@ function viewDay() {
     const ds = addDays(monday, i);
     const has = o.some((t) => t.date === ds);
     week += `<button class="${ds === d ? 'on' : ''} ${ds === t0 ? 'today' : ''}" data-act="setDay" data-d="${ds}">${WD7[i + 1]}
-      <div class="n">${parseD(ds).getDate()}${has ? '<i class="dot"></i>' : ''}</div></button>`;
+      <div class="n">${md(ds)}${has ? '<i class="dot"></i>' : ''}</div></button>`;
   }
   week += '</div>';
 
@@ -420,10 +415,21 @@ function viewPlan() {
     html += '<div class="empty" style="padding:14px">明天的待辦都排好時間了</div>';
   }
 
+  // 已排入時段：可以改時段或移出
+  if (sched.length) {
+    html += `<div class="gh"><span>已排入時段</span><span style="font-weight:400">點名稱可編輯</span></div><div class="card">` + sched.map((t) => {
+      const l = listOf(t.list);
+      return `<div class="mini${S.pick === t.id ? ' picked' : ''}"><span class="tm">${t.time}</span>
+        <div class="tt" data-act="open" data-id="${t.id}">${esc(t.title)}${l ? ` <span class="dotc" style="color:${l.color}">●</span>` : ''}</div>
+        <button class="small" data-act="pick" data-id="${t.id}">${S.pick === t.id ? '取消' : '改時段'}</button>
+        <button class="small ghost" data-act="unsched" data-id="${t.id}">移出</button></div>`;
+    }).join('') + '</div>';
+  }
+
   // 3. 時間軸
   const picked = S.pick && getTask(S.pick);
   if (picked) html += `<div class="banner"><span style="flex:1">點下方時段放入：<b>${esc(picked.title)}</b></span><button data-act="pick" data-id="${picked.id}">取消</button></div>`;
-  const startH = 7, endH = 23, SL = 26;
+  const startH = 7, endH = 23, SL = 34;
   let slots = '';
   for (let m = startH * 60; m < endH * 60; m += 30) {
     const lab = m % 60 === 0 ? fromMin(m) : '';
@@ -435,10 +441,10 @@ function viewPlan() {
     const b = t.endTime && toMin(t.endTime) > a ? toMin(t.endTime) : a + 30;
     busy += b - a;
     const top = ((a - startH * 60) / 30) * SL + 1;
-    const h = Math.max(((b - a) / 30) * SL - 2, 22);
+    const h = Math.max(((b - a) / 30) * SL - 2, 30);
     if (a < startH * 60 || a >= endH * 60) return;
     const l = listOf(t.list);
-    blocks += `<button class="blk" style="top:${top}px;height:${h}px" data-act="open" data-id="${t.id}"><i style="background:${l ? l.color : '#9AA0AA'}"></i><span><b>${t.time} ${esc(t.title)}</b></span></button>`;
+    blocks += `<button class="blk${S.pick === t.id ? ' moving' : ''}" style="top:${top}px;height:${h}px" data-act="open" data-id="${t.id}"><i style="background:${l ? l.color : '#9AA0AA'}"></i><span><b>${t.time} ${esc(t.title)}</b></span></button>`;
   });
   // 9–18 點之間最長的空檔
   const ivs = sched.map((t) => [toMin(t.time), t.endTime && toMin(t.endTime) > toMin(t.time) ? toMin(t.endTime) : toMin(t.time) + 30]).sort((x, y) => x[0] - y[0]);
@@ -469,7 +475,7 @@ function viewMatrix() {
       const l = listOf(t.list);
       return `<div class="qi" draggable="true" data-drag="${t.id}" data-act="open" data-id="${t.id}">
         <button class="cb p${p}" data-act="toggle" data-id="${t.id}" aria-label="完成"></button>
-        <div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="meta">${l ? `<span style="color:${l.color}">●</span> ${esc(l.name)}` : '收件匣'}${t.date ? '　<span' + (isOverdue(t) ? ' style="color:var(--red)"' : '') + '>' + shortDate(t.date) + '</span>' : ''}</div></div></div>`;
+        <div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="meta">${l ? `<span style="color:${l.color}">●</span> ${esc(l.name)}` : '未分類'}${t.date ? '　<span' + (isOverdue(t) ? ' style="color:var(--red)"' : '') + '>' + shortDate(t.date) + '</span>' : ''}</div></div></div>`;
     }).join('') || '<div class="meta" style="font-size:12px;color:var(--mut)">沒有待辦</div>';
     html += '</section>';
   });
@@ -484,7 +490,7 @@ function viewLists() {
   html += '<div class="tiles">' +
     tile('goView', 'day', '今天', c.today, '#2453D6', IC.today) +
     tile('goView', 'plan', '明天', c.tomorrow, '#4F46B8', IC.plan) +
-    tile('smart', 'inbox', '收件匣', c.inbox, '#5A6070', IC.inbox) +
+    tile('smart', 'inbox', '未分類', c.inbox, '#5A6070', IC.inbox) +
     tile('smart', 'open', '未完成', c.open, '#3E4350', IC.circle) +
     tile('smart', 'done', '已完成', c.done, '#1E8455', IC.check) +
     tile('smart', 'overdue', '逾期', c.overdue, '#C8352B', IC.warn) + '</div>';
@@ -500,7 +506,7 @@ function viewLists() {
   return html;
 }
 
-/* ----- 篩選結果（收件匣、未完成、已完成、逾期、某個清單） ----- */
+/* ----- 篩選結果（未分類、未完成、已完成、逾期、某個清單） ----- */
 function viewFilter() {
   const f = S.filter || { type: 'smart', key: 'open' };
   const t0 = todayS(), t1 = addDays(t0, 1);
@@ -513,7 +519,7 @@ function viewFilter() {
     tasks = openT().filter((t) => t.list === l.id);
     right = `<button class="pillbtn" data-act="editList" data-v="${l.id}">編輯</button>`;
   } else {
-    title = { inbox: '收件匣', open: '未完成', done: '已完成', overdue: '逾期' }[f.key];
+    title = { inbox: '未分類', open: '未完成', done: '已完成', overdue: '逾期' }[f.key];
     if (f.key === 'inbox') tasks = openT().filter((t) => !t.list);
     if (f.key === 'open') tasks = openT();
     if (f.key === 'overdue') tasks = openT().filter(isOverdue);
@@ -524,7 +530,7 @@ function viewFilter() {
   if (f.key === 'done') {
     const byDay = {};
     tasks.sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1)).forEach((t) => { const k = (t.doneAt || '').slice(0, 10); (byDay[k] = byDay[k] || []).push(t); });
-    Object.keys(byDay).forEach((k) => { html += group(k ? shortDate(k) : '其他', byDay[k]); });
+    Object.keys(byDay).forEach((k) => { html += group(k ? longDate(k) : '其他', byDay[k]); });
     html += '<p class="note">顯示最近 14 天完成的待辦，更早的保留在試算表。</p>';
   } else {
     const moveBtns = '<button data-act="moveOverdue" data-to="today">移到今天</button><button data-act="moveOverdue" data-to="tomorrow">移到明天</button>';
@@ -568,7 +574,7 @@ function renderSide() {
     nav('goView', 'plan', '明天', c.tomorrow, S.view === 'plan') +
     nav('goView', 'matrix', '四象限', '', S.view === 'matrix') + '</div>';
   h += '<div class="side-nav">' +
-    nav('smart', 'inbox', '收件匣', c.inbox, inF('inbox')) +
+    nav('smart', 'inbox', '未分類', c.inbox, inF('inbox')) +
     nav('smart', 'open', '未完成', c.open, inF('open')) +
     nav('smart', 'done', '已完成', c.done, inF('done')) +
     nav('smart', 'overdue', '逾期', c.overdue, inF('overdue')) + '</div>';
@@ -645,10 +651,10 @@ function renderSheet() {
   <input id="f-title" class="in" data-bind="title" value="${esc(e.title)}" placeholder="${S.editNew ? '例：明天 10點 叫貨 !高 #飪點' : '待辦名稱'}" aria-label="待辦名稱" autocomplete="off">
   ${S.editNew ? `<div class="preview" id="f-preview">${esc(previewText(parseQuick(e.title)))}</div>` : ''}
   <div class="fg">
-    <div class="fl"><span>清單</span><div class="v">${op('fList', '', '收件匣', !e.list)}${S.lists.map((l) => op('fList', l.id, esc(l.name), e.list === l.id)).join('')}</div></div>
+    <div class="fl"><span>清單</span><div class="v">${op('fList', '', '未分類', !e.list)}${S.lists.map((l) => op('fList', l.id, esc(l.name), e.list === l.id)).join('')}</div></div>
     ${multi() && isShared(e.list) ? `<div class="fl"><span>負責人</span><div class="v">${op('fWho', '', '共同', !e.assignee)}${S.members.map((m) => op('fWho', m.id, m.id === myId() ? '我' : esc(m.name), e.assignee === m.id)).join('')}</div></div>` : ''}
     <div class="fl"><span>優先度</span><div class="v">${[3, 2, 1, 0].map((p) => `<button class="op${e.priority === p ? ' on' : ''}" data-act="fPri" data-v="${p}" style="${e.priority === p ? `background:${PRI[p].c}` : `color:${PRI[p].c}`}">${PRI[p].n}</button>`).join('')}</div></div>
-    <div class="fl"><span>日期</span><div class="v">${op('fDate', '', '無', !e.date)}${op('fDate', t0, '今天', e.date === t0)}${op('fDate', t1, '明天', e.date === t1)}${op('fDate', nextMon, '下週一', e.date === nextMon)}<input type="date" data-bind="date" value="${e.date}" aria-label="選日期"></div></div>
+    <div class="fl"><span>日期</span><div class="v">${op('fDate', '', '無', !e.date)}${op('fDate', t0, '今天', e.date === t0)}${op('fDate', t1, '明天', e.date === t1)}${op('fDate', nextMon, '下週一', e.date === nextMon)}<label class="datepick${e.date && ![t0, t1, nextMon].includes(e.date) ? ' on' : ''}">${e.date && ![t0, t1, nextMon].includes(e.date) ? longDate(e.date) : '選日期'}<input type="date" data-bind="date" value="${e.date}" aria-label="選日期"></label>${e.date ? `<span class="note" style="padding:0">${longDate(e.date)}</span>` : ''}</div></div>
     <div class="fl"><span>時間</span><div class="v"><input type="time" data-bind="time" value="${e.time}" aria-label="開始時間"> – <input type="time" data-bind="endTime" value="${e.endTime}" aria-label="結束時間">${e.time ? `<button class="op" data-act="fClearTime">清除</button>` : ''}</div></div>
     <div class="fl"><span>鬧鐘</span><div class="v">${e.time ? ALARMS.map(([v, l]) => op('fAlarm', v, l, String(e.alarm) === v)).join('') : '<span class="note" style="padding:0">先設定時間才能設鬧鐘</span>'}</div></div>
   </div>
@@ -661,8 +667,8 @@ function renderSheet() {
   if (!S.editNew) {
     h += `<div class="acts"><button class="main" data-act="sheetDone">${e.done ? '標為未完成' : '完成'}</button><button data-act="sheetTomorrow">延到明天</button><button class="danger" data-act="sheetDelete">刪除</button></div>`;
     const by = (id) => (multi() && id ? esc(whoName(id)) + ' ' : '');
-    let foot = e.created ? `${by(e.createdBy)}建立於 ${esc(String(e.created).replace('T', ' ').slice(5, 16))}` : '';
-    if (e.updated && e.updated !== e.created) foot += `　${by(e.updatedBy)}最後修改 ${esc(String(e.updated).replace('T', ' ').slice(5, 16))}`;
+    let foot = e.created ? `${by(e.createdBy)}建立於 ${esc(stampText(e.created))}` : '';
+    if (e.updated && e.updated !== e.created) foot += `　${by(e.updatedBy)}最後修改 ${esc(stampText(e.updated))}`;
     if (e.done && e.doneBy && multi()) foot += `　${esc(whoName(e.doneBy))}完成`;
     if (foot) h += `<div class="note">${foot}</div>`;
   }
@@ -696,7 +702,7 @@ function saveTaskFromSheet() {
   const wasNew = S.editNew;
   putTask(e);
   closeSheet();
-  toast(wasNew ? (e.list || e.date ? '已加入' : '已放進收件匣') : '已儲存');
+  toast(wasNew ? (e.list || e.date ? '已加入' : '已放進未分類') : '已儲存');
 }
 
 /* =========================================================
@@ -730,7 +736,7 @@ function renderRecurSheet() {
     <div class="fl"><span>遇週末</span><div class="v">${op('rShift', '', '照原日', !r.shift)}${op('rShift', 'prev', '提前到週五', r.shift === 'prev')}${op('rShift', 'next', '延到週一', r.shift === 'next')}</div></div>
   </div>
   <div class="fg">
-    <div class="fl"><span>清單</span><div class="v">${op('rList', '', '收件匣', !r.list)}${S.lists.map((l) => op('rList', l.id, esc(l.name), r.list === l.id)).join('')}</div></div>
+    <div class="fl"><span>清單</span><div class="v">${op('rList', '', '未分類', !r.list)}${S.lists.map((l) => op('rList', l.id, esc(l.name), r.list === l.id)).join('')}</div></div>
     ${multi() && isShared(r.list) ? `<div class="fl"><span>負責人</span><div class="v">${op('rWho', '', '共同', !r.assignee)}${S.members.map((m) => op('rWho', m.id, m.id === myId() ? '我' : esc(m.name), r.assignee === m.id)).join('')}</div></div>` : ''}
     <div class="fl"><span>優先度</span><div class="v">${[3, 2, 1, 0].map((p) => `<button class="op${r.priority === p ? ' on' : ''}" data-act="rPri" data-v="${p}" style="${r.priority === p ? `background:${PRI[p].c}` : `color:${PRI[p].c}`}">${PRI[p].n}</button>`).join('')}</div></div>
     <div class="fl"><span>時間</span><div class="v"><input type="time" data-rbind="time" value="${r.time}" aria-label="時間"> – <input type="time" data-rbind="endTime" value="${r.endTime}" aria-label="結束時間"></div></div>
@@ -811,7 +817,7 @@ function renderLineSheet() {
     }
     h += '</div>';
   }
-  h += `<div class="fg" style="padding:14px"><div style="font-size:15px;font-weight:600;margin-bottom:8px">綁定後可以</div><div class="note" style="padding:0;line-height:1.8">・直接傳文字新增待辦，例如「明天 10點 叫貨 !高 #飪點」<br>・傳「今天」「明天」「收件匣」查看並按完成<br>・有設鬧鐘的待辦，時間到會推播（完成／延後 30 分／改到明天）<br>・被指派待辦時會收到通知</div></div>`;
+  h += `<div class="fg" style="padding:14px"><div style="font-size:15px;font-weight:600;margin-bottom:8px">綁定後可以</div><div class="note" style="padding:0;line-height:1.8">・直接傳文字新增待辦，例如「明天 10點 叫貨 !高 #飪點」<br>・傳「今天」「明天」「未分類」查看並按完成<br>・有設鬧鐘的待辦，時間到會推播（完成／延後 30 分／改到明天）<br>・被指派待辦時會收到通知</div></div>`;
   if (me.line) h += `<div class="acts"><button class="danger" data-act="lineUnbind">解除綁定</button></div>`;
   $('#sheet').innerHTML = h;
 }
@@ -854,11 +860,17 @@ const ACT = {
   toTomorrow: (el) => { const t = getTask(el.dataset.id); t.date = tomorrowS(); putTask(t); render(); },
   cyclePri: (el) => { const t = getTask(el.dataset.id); t.priority = t.priority === 0 ? 3 : t.priority - 1; putTask(t); render(); },
   pick: (el) => { S.pick = S.pick === el.dataset.id ? null : el.dataset.id; render(); },
+  unsched: (el) => { const t = getTask(el.dataset.id); t.time = ''; t.endTime = ''; t.alarm = ''; putTask(t); render(); toast('已移回待排入'); },
   slot: (el) => {
     const tm = el.dataset.t;
     if (S.pick) {
       const t = getTask(S.pick);
-      if (t) { t.time = tm; t.date = tomorrowS(); if (t.endTime && t.endTime <= tm) t.endTime = ''; putTask(t); toast(`已排到 ${tm}`); }
+      if (t) {
+        const dur = t.time && t.endTime ? toMin(t.endTime) - toMin(t.time) : 0;
+        t.time = tm; t.date = tomorrowS();
+        t.endTime = dur > 0 && toMin(tm) + dur < 24 * 60 ? fromMin(toMin(tm) + dur) : '';
+        putTask(t); toast(`已排到 ${tm}`);
+      }
       S.pick = null;
       render();
     } else {
@@ -979,7 +991,7 @@ const ACT = {
   },
   deleteList: () => {
     const l = S.ldraft;
-    if (!confirm(`刪除「${l.name}」？裡面的待辦會移到收件匣。`)) return;
+    if (!confirm(`刪除「${l.name}」？裡面的待辦會移到未分類。`)) return;
     l.deleted = '1';
     delete l._new;
     enqueue('saveList', { list: l });
