@@ -3,7 +3,7 @@
  * 待辦 App 前端（GitHub Pages）
  * 唯一要改的地方：把下面的網址換成你的 GAS 網頁應用程式網址
  * ========================================================= */
-const API_URL = 'PASTE_YOUR_GAS_WEB_APP_URL_HERE';
+const API_URL = 'https://script.google.com/macros/s/AKfycbw2xLXigE5dpZpSDFLwWIx_lLWj8zU23iLCLaXw48SeaMYboVxDRhFD63iLRwsLftnE/exec';
 
 /* ---------- 小工具 ---------- */
 const $ = (s) => document.querySelector(s);
