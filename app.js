@@ -63,7 +63,7 @@ const LS = {
 
 /* ---------- 狀態 ---------- */
 const S = {
-  lists: [], tasks: [], recurring: [], me: null, members: [], who: 'me', ldraft: null,
+  lists: [], tasks: [], recurring: [], me: null, members: [], who: 'me', ldraft: null, lineSheet: null,
   view: 'day', day: todayS(), seg: 'open', filter: null, mscope: 'today',
   edit: null, editNew: false, rdraft: null, pick: null, showDone: false
 };
@@ -495,7 +495,8 @@ function viewLists() {
     return `<button class="lrow" data-act="list" data-v="${l.id}"><span class="sq" style="background:${l.color}">${svg(IC.lists, 15, 2.4)}</span><span style="flex:1">${esc(l.name)}${l.shared === '1' && multi() ? `<span class="shr">共用${own}</span>` : ''}</span><span class="c">${n} ›</span></button>`;
   }).join('');
   html += `<button class="lrow add" data-act="newList">＋ 新增清單</button></div>`;
-  html += `<div class="gh"><span>自動化</span></div><div class="card"><button class="lrow" data-act="goView" data-v="recur"><span class="sq" style="background:#8F5A00">${svg(IC.repeat, 15, 2.4)}</span><span style="flex:1">固定事項</span><span class="c">${S.recurring.filter((r) => r.active !== '0').length} ›</span></button></div>`;
+  const lineOn = S.me && S.me.line;
+  html += `<div class="gh"><span>自動化</span></div><div class="card"><button class="lrow" data-act="openLine"><span class="sq" style="background:#06C755">${svg('<path d="M4 11.5C4 7.4 7.6 4 12 4s8 3.4 8 7.5S16.4 19 12 19c-.8 0-1.5-.1-2.2-.3L6 20.5l.9-3.1C5.1 16 4 13.9 4 11.5z"></path>', 15, 2.2)}</span><span style="flex:1">LINE 通知</span><span class="c">${lineOn ? '已綁定' : '未綁定'} ›</span></button><button class="lrow" data-act="goView" data-v="recur"><span class="sq" style="background:#8F5A00">${svg(IC.repeat, 15, 2.4)}</span><span style="flex:1">固定事項</span><span class="c">${S.recurring.filter((r) => r.active !== '0').length} ›</span></button></div>`;
   return html;
 }
 
@@ -593,7 +594,7 @@ function render() {
   $('#main').innerHTML = v() + `<button class="fab" data-act="newTask" aria-label="新增待辦">${svg(IC.plus, 24, 2.5)}</button>`;
   renderTabs();
   renderSide();
-  if (S.edit || S.rdraft || S.ldraft) renderSheet();
+  if (S.edit || S.rdraft || S.ldraft || S.lineSheet) renderSheet();
 }
 
 function showLocked() {
@@ -633,6 +634,7 @@ function renderSheet() {
   $('#sheet-wrap').hidden = false;
   if (S.rdraft) return renderRecurSheet();
   if (S.ldraft) return renderListSheet();
+  if (S.lineSheet) return renderLineSheet();
   const e = S.edit;
   const op = (act, v, label, on) => `<button class="op${on ? ' on' : ''}" data-act="${act}" data-v="${v}">${label}</button>`;
   const t0 = todayS(), t1 = addDays(t0, 1);
@@ -650,6 +652,7 @@ function renderSheet() {
     <div class="fl"><span>時間</span><div class="v"><input type="time" data-bind="time" value="${e.time}" aria-label="開始時間"> – <input type="time" data-bind="endTime" value="${e.endTime}" aria-label="結束時間">${e.time ? `<button class="op" data-act="fClearTime">清除</button>` : ''}</div></div>
     <div class="fl"><span>鬧鐘</span><div class="v">${e.time ? ALARMS.map(([v, l]) => op('fAlarm', v, l, String(e.alarm) === v)).join('') : '<span class="note" style="padding:0">先設定時間才能設鬧鐘</span>'}</div></div>
   </div>
+  ${e.time && e.alarm !== '' && S.me && !S.me.line ? '<div class="note">鬧鐘會用 LINE 推播：<a href="#" data-act="openLine">先綁定 LINE</a></div>' : ''}
   ${rule ? `<div class="note">${svg(IC.repeat, 11, 2.4)} 來自固定事項「${esc(rule.title)}」（${ruleText(rule.rule)}）　<a href="#" data-act="editRecur" data-v="${rule.id}">編輯規則</a></div>` : ''}
   <div class="fg subs"><div class="fl"><span>子任務</span><div class="v"><span class="note" style="padding:0">${e.subtasks.length ? e.subtasks.filter((s) => s.done).length + '/' + e.subtasks.length : ''}</span></div></div>
     ${e.subtasks.map((s, i) => `<div class="s${s.done ? ' done' : ''}"><button class="cb${s.done ? ' on' : ''}" data-act="subToggle" data-v="${i}" aria-label="完成子任務">${s.done ? svg(IC.check, 12, 3) : ''}</button><span>${esc(s.t)}</span><button class="x" data-act="subDel" data-v="${i}" aria-label="刪除子任務">×</button></div>`).join('')}
@@ -667,7 +670,7 @@ function renderSheet() {
 }
 
 function closeSheet() {
-  S.edit = null; S.rdraft = null; S.ldraft = null; S.editNew = false;
+  S.edit = null; S.rdraft = null; S.ldraft = null; S.lineSheet = null; S.editNew = false;
   $('#sheet-wrap').hidden = true;
   $('#sheet').innerHTML = '';
   render();
@@ -788,6 +791,32 @@ function renderListSheet() {
 }
 
 /* =========================================================
+ * 底部表單：LINE 通知
+ * ========================================================= */
+function renderLineSheet() {
+  const L = S.lineSheet, me = S.me || {};
+  let h = `<div class="grip"></div>
+  <div class="sh-hd"><span style="width:44px"></span><span class="ttl">LINE 通知</span><button data-act="closeSheet">完成</button></div>`;
+  if (!me.lineReady) h += `<div class="fg" style="padding:14px"><div class="note" style="padding:0">後台還沒設定 LINE 機器人（GAS 的指令碼屬性 LINE_TOKEN）。設定好之後這裡就能綁定。</div></div>`;
+  h += `<div class="fg"><div class="fl"><span>狀態</span><div class="v"><b style="color:${me.line ? 'var(--grn)' : 'var(--mut)'}">${me.line ? '✓ 已綁定' : '未綁定'}</b></div></div></div>`;
+  if (me.lineReady) {
+    h += '<div class="fg" style="padding:14px;display:flex;flex-direction:column;gap:12px">';
+    h += `<div style="font-size:15px;font-weight:600">${me.line ? '換 LINE 帳號或重新綁定' : '綁定步驟'}</div>`;
+    h += `<div class="note" style="padding:0">1. 先加機器人好友${me.lineAddUrl ? `：<a href="${esc(me.lineAddUrl)}" target="_blank" rel="noopener">點這裡加好友</a>` : ''}<br>2. 按下面的按鈕產生綁定碼<br>3. 把「綁定 123456」傳給機器人</div>`;
+    if (L.code) {
+      h += `<div style="text-align:center;background:#fff;border-radius:12px;padding:16px"><div class="note" style="padding:0">傳這段給機器人（10 分鐘內有效）</div><div style="font-size:32px;font-weight:700;letter-spacing:4px;margin:6px 0">綁定 ${L.code}</div></div>`;
+      h += `<div class="acts"><button class="main" data-act="lineCopy">複製</button><button data-act="lineCheck">我傳好了</button></div>`;
+    } else {
+      h += `<div class="acts"><button class="main" data-act="lineCode"${L.busy ? ' disabled' : ''}>${L.busy ? '產生中…' : '產生綁定碼'}</button></div>`;
+    }
+    h += '</div>';
+  }
+  h += `<div class="fg" style="padding:14px"><div style="font-size:15px;font-weight:600;margin-bottom:8px">綁定後可以</div><div class="note" style="padding:0;line-height:1.8">・直接傳文字新增待辦，例如「明天 10點 叫貨 !高 #飪點」<br>・傳「今天」「明天」「收件匣」查看並按完成<br>・有設鬧鐘的待辦，時間到會推播（完成／延後 30 分／改到明天）<br>・被指派待辦時會收到通知</div></div>`;
+  if (me.line) h += `<div class="acts"><button class="danger" data-act="lineUnbind">解除綁定</button></div>`;
+  $('#sheet').innerHTML = h;
+}
+
+/* =========================================================
  * 操作
  * ========================================================= */
 function moveTasks(tasks, to) {
@@ -901,6 +930,29 @@ const ACT = {
     toast('已刪除');
   },
 
+  openLine: () => { S.edit = null; S.rdraft = null; S.ldraft = null; S.lineSheet = { code: '', busy: false }; renderSheet(); },
+  lineCode: async () => {
+    S.lineSheet.busy = true; renderSheet();
+    try {
+      const d = await api('lineCode');
+      if (S.lineSheet) { S.lineSheet.code = d.code; S.lineSheet.busy = false; renderSheet(); }
+    } catch (e) {
+      if (S.lineSheet) { S.lineSheet.busy = false; renderSheet(); }
+      toast(e instanceof TypeError ? '要連上網路才能產生綁定碼' : '產生失敗：' + e.message);
+    }
+  },
+  lineCopy: () => {
+    const t = '綁定 ' + S.lineSheet.code;
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('已複製，貼到 LINE 傳給機器人'), () => toast(t));
+    else toast(t);
+  },
+  lineCheck: () => { refresh().then(() => { if (S.lineSheet) renderSheet(); toast(S.me && S.me.line ? '已綁定 ✓' : '還沒收到綁定，傳完再按一次'); }); },
+  lineUnbind: () => {
+    if (!confirm('解除 LINE 綁定？之後就收不到提醒了。')) return;
+    S.me.line = false; saveCache();
+    enqueue('lineUnbind', {});
+    renderSheet();
+  },
   newList: () => openListSheet(null),
   editList: (el) => openListSheet(el.dataset.v),
   lColor: (el) => { S.ldraft.color = el.dataset.v; renderSheet(); },
@@ -947,6 +999,7 @@ document.addEventListener('click', (ev) => {
   if (!el) return;
   const fn = ACT[el.dataset.act];
   if (!fn) return;
+  if (el.tagName === 'A' && el.getAttribute('href') === '#') ev.preventDefault();
   ev.stopPropagation();
   fn(el, ev);
 });
@@ -982,7 +1035,7 @@ document.addEventListener('change', (ev) => {
 });
 
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && (S.edit || S.rdraft || S.ldraft)) closeSheet();
+  if (ev.key === 'Escape' && (S.edit || S.rdraft || S.ldraft || S.lineSheet)) closeSheet();
   if (ev.key === 'Enter' && ev.target.id === 'subIn' && !ev.isComposing) {
     ev.preventDefault();
     const v = ev.target.value.trim();
@@ -1040,5 +1093,5 @@ function setSync(txt) {
   if (queue.length) flush();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.day = S.day < todayS() ? todayS() : S.day; refresh(); } });
   window.addEventListener('online', () => flush());
-  setInterval(() => { if (!document.hidden && !S.edit && !S.rdraft && !S.ldraft) refresh(); }, 60000);
+  setInterval(() => { if (!document.hidden && !S.edit && !S.rdraft && !S.ldraft && !S.lineSheet) refresh(); }, 60000);
 })();
